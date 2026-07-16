@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detailed Fleet Document Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        /* Custom scrollbar for the table */
+        ::-webkit-scrollbar { height: 8px; width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .modal-active { overflow: hidden; }
+        [x-cloak] { display: none !important; }
+        
+        /* Tooltip styles */
+        .tooltip .tooltip-text {
+            visibility: hidden;
+            width: max-content;
+            background-color: #1e293b;
+            color: #fff;
+            text-align: center;
+            border-radius: 6px;
+            padding: 5px 10px;
+            position: absolute;
+            z-index: 10;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.3s;
+            font-size: 0.75rem;
+            font-weight: normal;
+        }
+        .tooltip .tooltip-text::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: #1e293b transparent transparent transparent;
+        }
+        .tooltip:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* Active filter state for KPI cards */
+        .kpi-card { cursor: pointer; transition: transform 0.1s, box-shadow 0.1s; border: 2px solid transparent;}
+        .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); }
+        .kpi-card.active-filter { border-color: #1e293b; background-color: #f8fafc; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+    <!-- Navigation / Header -->
+    <nav class="bg-slate-900 text-white shadow-lg sticky top-0 z-40">
+        <div class="max-w-full mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center space-x-3">
+                    <i class="fa-solid fa-truck-shield text-blue-400 text-2xl"></i>
+                    <span class="font-bold text-xl tracking-tight hidden sm:block">Detailed<span class="text-blue-400">FleetTracker</span></span>
+                </div>
+                <div class="flex space-x-2 sm:space-x-4">
+                    <button onclick="document.getElementById('importFile').click()" class="text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition flex items-center bg-slate-800 px-3 py-1.5 rounded">
+                        <i class="fa-solid fa-upload mr-1 sm:mr-2"></i> <span class="hidden sm:inline">Import Data</span>
+                    </button>
+                    <input type="file" id="importFile" class="hidden" accept=".json" onchange="importData(event)">
+                    <button onclick="exportData()" class="text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition flex items-center bg-slate-800 px-3 py-1.5 rounded">
+                        <i class="fa-solid fa-download mr-1 sm:mr-2"></i> <span class="hidden sm:inline">Export Backup</span>
+                    </button>
+                    <button onclick="openModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-md font-medium text-xs sm:text-sm shadow-sm transition flex items-center">
+                        <i class="fa-solid fa-plus mr-1 sm:mr-2"></i> Add Vehicle
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="max-w-full mx-auto px-2 sm:px-6 lg:px-8 py-6">
+        
+        <!-- Dashboard KPIs -->
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6">
+            <div id="card-total" onclick="setFilter('all')" class="kpi-card active-filter bg-white rounded-lg shadow-sm p-4 border-l-4 !border-l-blue-500">
+                <p class="text-xs sm:text-sm font-medium text-slate-500 uppercase tracking-wider mb-1">Total Fleet</p>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-2xl sm:text-3xl font-bold text-slate-800" id="kpi-total">0</h3>
+                    <i class="fa-solid fa-truck text-slate-200 text-2xl sm:text-3xl"></i>
+                </div>
+            </div>
+            <div id="card-compliant" onclick="setFilter('compliant')" class="kpi-card bg-white rounded-lg shadow-sm p-4 border-l-4 !border-l-green-500">
+                <p class="text-xs sm:text-sm font-medium text-slate-500 uppercase tracking-wider mb-1">Compliant</p>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-2xl sm:text-3xl font-bold text-slate-800" id="kpi-compliant">0</h3>
+                    <i class="fa-solid fa-shield-check text-slate-200 text-2xl sm:text-3xl"></i>
+                </div>
+            </div>
+            <div id="card-due" onclick="setFilter('due')" class="kpi-card bg-white rounded-lg shadow-sm p-4 border-l-4 !border-l-yellow-500">
+                <p class="text-xs sm:text-sm font-medium text-slate-500 uppercase tracking-wider mb-1">Due Soon (<30d)</p>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-2xl sm:text-3xl font-bold text-slate-800" id="kpi-due">0</h3>
+                    <i class="fa-solid fa-clock-rotate-left text-slate-200 text-2xl sm:text-3xl"></i>
+                </div>
+            </div>
+            <div id="card-expired" onclick="setFilter('expired')" class="kpi-card bg-white rounded-lg shadow-sm p-4 border-l-4 !border-l-red-500">
+                <p class="text-xs sm:text-sm font-medium text-slate-500 uppercase tracking-wider mb-1">Action Required</p>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-2xl sm:text-3xl font-bold text-slate-800" id="kpi-expired">0</h3>
+                    <i class="fa-solid fa-triangle-exclamation text-slate-200 text-2xl sm:text-3xl"></i>
+                </div>
+            </div>
+            <div id="card-pending" onclick="setFilter('pending')" class="kpi-card bg-white rounded-lg shadow-sm p-4 border-l-4 !border-l-slate-400">
+                <p class="text-xs sm:text-sm font-medium text-slate-500 uppercase tracking-wider mb-1">Data Pending</p>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-2xl sm:text-3xl font-bold text-slate-800" id="kpi-pending">0</h3>
+                    <i class="fa-solid fa-file-circle-question text-slate-200 text-2xl sm:text-3xl"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- Vehicle Table -->
+        <div class="bg-white shadow-sm rounded-lg border border-slate-200 flex flex-col h-[calc(100vh-280px)] min-h-[500px]">
+            <!-- Table Header / Controls -->
+            <div class="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-center bg-slate-50 flex-none">
+                <h2 class="text-base sm:text-lg font-bold text-slate-800 mb-2 sm:mb-0">Comprehensive Fleet Log</h2>
+                <div class="relative w-full sm:w-72">
+                    <input type="text" id="searchInput" onkeyup="renderTable()" placeholder="Search plates, owners, or insurers..." class="w-full pl-9 pr-3 py-1.5 sm:py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    <i class="fa-solid fa-search absolute left-3 top-2 sm:top-2.5 text-slate-400"></i>
+                </div>
+            </div>
+            
+            <!-- Table Body (Scrollable) -->
+            <div class="overflow-x-auto overflow-y-auto flex-grow relative">
+                <table class="w-full text-left border-collapse min-w-[1200px]">
+                    <thead class="sticky top-0 z-20">
+                        <tr class="bg-slate-800 text-white text-xs uppercase tracking-wider border-b-2 border-slate-900">
+                            <th class="px-4 py-3 font-medium sticky left-0 bg-slate-800 z-30 shadow-[1px_0_0_0_#0f172a]">Vehicle ID & Spec</th>
+                            <th class="px-4 py-3 font-medium border-l border-slate-700">Owner Info</th>
+                            <th class="px-4 py-3 font-medium border-l border-slate-700 bg-slate-700">Revenue Licence</th>
+                            <th class="px-4 py-3 font-medium border-l border-slate-700">Police Fitness</th>
+                            <th class="px-4 py-3 font-medium border-l border-slate-700 bg-slate-700">Third-Party Insurance</th>
+                            <th class="px-4 py-3 font-medium text-center border-l border-slate-700">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vehicleTableBody" class="divide-y divide-slate-200 text-sm">
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+                
+                <div id="emptyState" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-white bg-opacity-90 z-10 p-8 text-center text-slate-500">
+                    <i class="fa-solid fa-folder-open text-5xl mb-4 text-slate-300"></i>
+                    <p class="text-lg">No vehicles found matching criteria.</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Add/Edit Detailed Modal -->
+    <div id="vehicleModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div class="fixed inset-0 bg-slate-900 bg-opacity-75 transition-opacity" aria-hidden="true" onclick="closeModal()"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+            
+            <div class="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-4xl w-full">
+                <form id="vehicleForm" onsubmit="saveVehicle(event)">
+                    
+                    <!-- Modal Header -->
+                    <div class="bg-slate-800 px-6 py-4 flex justify-between items-center">
+                        <h3 class="text-xl font-bold text-white flex items-center" id="modalTitle">
+                            <i class="fa-solid fa-car-side mr-3 text-blue-400"></i> Add New Vehicle Record
+                        </h3>
+                        <button type="button" onclick="closeModal()" class="text-slate-300 hover:text-white transition">
+                            <i class="fa-solid fa-xmark text-xl"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4 max-h-[70vh] overflow-y-auto">
+                        <input type="hidden" id="vehicleId">
+                        
+                        <!-- Section 1: Identification -->
+                        <div class="mb-6">
+                            <h4 class="text-sm font-bold text-slate-800 uppercase border-b border-slate-200 pb-2 mb-4">1. Vehicle Identification & Specifications</h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">License Plate *</label>
+                                    <input type="text" id="plate" required class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 uppercase text-sm font-bold">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Make & Model *</label>
+                                    <input type="text" id="model" required class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Year / Color</label>
+                                    <div class="flex space-x-2">
+                                        <input type="number" id="year" placeholder="Year" class="w-1/2 border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                        <input type="text" id="color" placeholder="Color" class="w-1/2 border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Engine Capacity / Power</label>
+                                    <input type="text" id="engine" placeholder="e.g. 1998 cc or 205 kW" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Registered Owner</label>
+                                    <input type="text" id="owner" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Section 2: Revenue Licence -->
+                        <div class="mb-6 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h4 class="text-sm font-bold text-slate-800 uppercase pb-2 mb-3 flex items-center">
+                                <i class="fa-solid fa-file-invoice-dollar text-slate-500 mr-2"></i> 2. Motor Vehicle Licence (Revenue)
+                            </h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Licence Number</label>
+                                    <input type="text" id="licenceNum" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Issue Date</label>
+                                    <input type="date" id="licenceIssue" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Expiry Date (Critical)</label>
+                                    <input type="date" id="licenceExp" class="w-full border-red-300 rounded-md border p-2 focus:ring-red-500 focus:border-red-500 text-sm bg-red-50">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Section 3: Fitness -->
+                        <div class="mb-6 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h4 class="text-sm font-bold text-slate-800 uppercase pb-2 mb-3 flex items-center">
+                                <i class="fa-solid fa-stamp text-slate-500 mr-2"></i> 3. Police Fitness Certification
+                            </h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Issue Date</label>
+                                    <input type="date" id="fitnessIssue" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Expiry Date (Critical)</label>
+                                    <input type="date" id="fitnessExp" class="w-full border-red-300 rounded-md border p-2 focus:ring-red-500 focus:border-red-500 text-sm bg-red-50">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Section 4: Insurance -->
+                        <div class="mb-2 bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h4 class="text-sm font-bold text-slate-800 uppercase pb-2 mb-3 flex items-center">
+                                <i class="fa-solid fa-shield-halved text-slate-500 mr-2"></i> 4. Third-Party Insurance Policy
+                            </h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Policy Number</label>
+                                    <input type="text" id="insNum" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Provider</label>
+                                    <input type="text" id="insProvider" placeholder="e.g. NAFICO" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Issue Date</label>
+                                    <input type="date" id="insuranceIssue" class="w-full border-slate-300 rounded-md border p-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Expiry Date (Critical)</label>
+                                    <input type="date" id="insuranceExp" class="w-full border-red-300 rounded-md border p-2 focus:ring-red-500 focus:border-red-500 text-sm bg-red-50">
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                    
+                    <!-- Modal Footer -->
+                    <div class="bg-slate-100 px-4 py-3 sm:px-6 flex flex-col-reverse sm:flex-row sm:justify-between border-t border-slate-200">
+                        <button type="button" id="deleteBtn" onclick="deleteVehicle()" class="mt-3 sm:mt-0 w-full sm:w-auto inline-flex justify-center rounded-md border border-red-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-red-700 hover:bg-red-50 focus:outline-none transition hidden">
+                            <i class="fa-solid fa-trash-can mr-2 mt-1"></i> Delete Record
+                        </button>
+                        <div class="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
+                            <button type="button" onclick="closeModal()" class="w-full sm:w-auto inline-flex justify-center rounded-md border border-slate-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-slate-700 hover:bg-slate-50 focus:outline-none transition">
+                                Cancel
+                            </button>
+                            <button type="submit" class="w-full sm:w-auto inline-flex justify-center rounded-md border border-transparent shadow-sm px-6 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none transition">
+                                Save Details
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Detailed Pre-populated data based on user documents
+        const initialVehicles = [
+            { 
+                id: 'v1', plate: "PAM 7313", model: "Land Rover Defender", year: 2020, color: "Black", engine: "1998 cc", owner: "Waheeda Amin", 
+                licenceNum: "4999306", licenceIssue: "2025-11-24", licenceExp: "2026-11-19", 
+                fitnessIssue: "2025-11-24", fitnessExp: "2026-11-23", 
+                insNum: "", insProvider: "", insuranceIssue: "", insuranceExp: "" 
+            },
+            { 
+                id: 'v2', plate: "PAH 2313", model: "Land Rover Velar", year: 2018, color: "Black", engine: "2000 cc", owner: "Faneeza Amin", 
+                licenceNum: "4777398", licenceIssue: "2025-07-08", licenceExp: "2026-07-07", 
+                fitnessIssue: "2025-07-25", fitnessExp: "2026-07-24", 
+                insNum: "13M007475", insProvider: "NAFICO", insuranceIssue: "2026-05-20", insuranceExp: "2027-05-19" 
+            },
+            { 
+                id: 'v3', plate: "PAD 313", model: "Mercedes SLK250", year: 2015, color: "Silver", engine: "1800 cc", owner: "Feizal Amin", 
+                licenceNum: "5378998", licenceIssue: "2026-06-23", licenceExp: "2026-10-11", 
+                fitnessIssue: "2026-06-23", fitnessExp: "2027-06-22", 
+                insNum: "13M005831", insProvider: "NAFICO", insuranceIssue: "2025-10-15", insuranceExp: "2026-10-11" 
+            },
+            { 
+                id: 'v4', plate: "PAD 7317", model: "Mercedes C300", year: 2018, color: "White", engine: "1991 cc", owner: "Feizal Amin", 
+                licenceNum: "5374002", licenceIssue: "2026-06-23", licenceExp: "2027-03-01", 
+                fitnessIssue: "2026-06-23", fitnessExp: "2027-06-22", 
+                insNum: "13M005831", insProvider: "NAFICO", insuranceIssue: "2025-10-15", insuranceExp: "2026-10-11" 
+            },
+            { 
+                id: 'v5', plate: "PRR 8600", model: "Mercedes ML550", year: 2010, color: "Black", engine: "5500 cc", owner: "Kellawan Lall", 
+                licenceNum: "4550994", licenceIssue: "2024-09-26", licenceExp: "2025-09-25", 
+                fitnessIssue: "2025-02-17", fitnessExp: "2026-02-16", 
+                insNum: "13M004052", insProvider: "NAFICO", insuranceIssue: "2025-02-17", insuranceExp: "2026-02-16" 
+            },
+            { 
+                id: 'v6', plate: "GAE 313", model: "Ford F-150 Raptor", year: 2017, color: "Black/Grey", engine: "3500 cc", owner: "Feizal Amin (Jr)", 
+                licenceNum: "5017299", licenceIssue: "2026-05-21", licenceExp: "2027-04-28", 
+                fitnessIssue: "2026-06-23", fitnessExp: "2027-06-22", 
+                insNum: "13M003925", insProvider: "NAFICO", insuranceIssue: "2025-10-15", insuranceExp: "2026-10-10" 
+            },
+            { 
+                id: 'v7', plate: "PAP 9313", model: "GMC Hummer EV", year: 2023, color: "White", engine: "205 kW", owner: "Feizal Amin (Jr)", 
+                licenceNum: "5842528", licenceIssue: "2026-06-08", licenceExp: "2027-06-04", 
+                fitnessIssue: "2026-06-11", fitnessExp: "2027-06-10", 
+                insNum: "", insProvider: "", insuranceIssue: "", insuranceExp: "" 
+            },
+            { 
+                id: 'v8', plate: "PAM 5063", model: "Toyota Auris", year: 2013, color: "Red", engine: "1490 cc", owner: "Feizal Amin (Jr)", 
+                licenceNum: "4963585", licenceIssue: "2025-10-31", licenceExp: "2026-10-29", 
+                fitnessIssue: "", fitnessExp: "", 
+                insNum: "01M145146", insProvider: "Hand-in-Hand", insuranceIssue: "2025-11-05", insuranceExp: "2026-04-23" 
+            },
+            { 
+                id: 'v9', plate: "PAF 1313", model: "Lexus LX570", year: 2016, color: "White", engine: "5700 cc", owner: "Nicoli Bissoon", 
+                licenceNum: "5194330", licenceIssue: "2026-03-16", licenceExp: "2026-10-08", 
+                fitnessIssue: "2026-03-17", fitnessExp: "2027-03-16", 
+                insNum: "13M007208", insProvider: "NAFICO", insuranceIssue: "2026-03-16", insuranceExp: "2027-03-15" 
+            },
+            { 
+                id: 'v10', plate: "PAR 1313", model: "Jeep Wrangler", year: 2019, color: "Grey", engine: "1998 cc", owner: "Feizal Amin", 
+                licenceNum: "Pending", licenceIssue: "", licenceExp: "", 
+                fitnessIssue: "", fitnessExp: "", 
+                insNum: "Pending", insProvider: "Pending", insuranceIssue: "", insuranceExp: "" 
+            },
+        ];
+
+        let vehicles = [];
+        let currentFilter = 'all';
+
+        window.onload = () => {
+            const stored = localStorage.getItem('fleet_data_v2');
+            if (stored && stored.length > 10) {
+                vehicles = JSON.parse(stored);
+            } else {
+                vehicles = [...initialVehicles];
+                saveToLocal();
+            }
+            renderTable();
+        };
+
+        function saveToLocal() {
+            localStorage.setItem('fleet_data_v2', JSON.stringify(vehicles));
+        }
+
+        // Logic to determine status against simulated current date of July 15, 2026
+        function getDocStatus(dateString) {
+            if (!dateString) return { code: 2, label: 'No Date', bg: 'bg-slate-100', text: 'text-slate-500', dot: 'bg-slate-400' };
+            
+            // Simulating current date based on context (July 15, 2026)
+            const today = new Date("2026-07-15T00:00:00");
+            const expDate = new Date(dateString);
+            expDate.setMinutes(expDate.getMinutes() + expDate.getTimezoneOffset());
+            
+            const diffTime = expDate - today;
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            if (diffDays < 0) return { code: 0, label: 'Expired', bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', dot: 'bg-red-500' };
+            if (diffDays <= 30) return { code: 1, label: 'Due Soon', bg: 'bg-yellow-50', text: 'text-yellow-700', border: 'border-yellow-200', dot: 'bg-yellow-500' };
+            return { code: 3, label: 'Valid', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-500' };
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return 'Pending';
+            const options = { year: 'numeric', month: 'short', day: 'numeric' };
+            const d = new Date(dateString);
+            d.setMinutes(d.getMinutes() + d.getTimezoneOffset());
+            return d.toLocaleDateString(undefined, options);
+        }
+
+        // Generate Detailed Table Cell for a Document Type
+        function generateDocCell(num, provider, issueDate, expDate) {
+            const status = getDocStatus(expDate);
+            const isMissing = status.code === 2;
+            
+            if(isMissing) {
+                return `
+                    <div class="text-xs text-slate-400 italic flex items-center p-2 rounded bg-slate-50 border border-slate-100 h-full">
+                        <i class="fa-solid fa-circle-minus mr-2"></i> Document Data Pending
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="${status.bg} ${status.border || 'border-transparent'} border p-2.5 rounded-md h-full flex flex-col justify-between transition-colors">
+                    <div class="flex justify-between items-start mb-2">
+                        <div>
+                            <div class="font-mono text-xs font-bold text-slate-700 tooltip relative cursor-help">
+                                ${num || 'No Ref #'}
+                                <span class="tooltip-text">Reference / Policy Number</span>
+                            </div>
+                            <div class="text-[10px] text-slate-500 font-semibold uppercase mt-0.5">${provider || ''}</div>
+                        </div>
+                        <span class="flex h-3 w-3 relative">
+                            ${status.code === 0 ? `<span class="animate-ping absolute inline-flex h-full w-full rounded-full ${status.dot} opacity-75"></span>` : ''}
+                            <span class="relative inline-flex rounded-full h-3 w-3 ${status.dot}"></span>
+                        </span>
+                    </div>
+                    <div class="text-xs">
+                        <div class="flex justify-between text-slate-500 mb-0.5"><span>Issued:</span> <span>${formatDate(issueDate)}</span></div>
+                        <div class="flex justify-between ${status.text} font-bold border-t ${status.border || 'border-slate-200'} pt-1 mt-1">
+                            <span>Exp:</span> <span>${formatDate(expDate)}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function setFilter(filterType) {
+            currentFilter = filterType;
+            
+            // Update active state styling on cards
+            document.querySelectorAll('.kpi-card').forEach(card => card.classList.remove('active-filter'));
+            
+            if(filterType === 'all') document.getElementById('card-total').classList.add('active-filter');
+            if(filterType === 'compliant') document.getElementById('card-compliant').classList.add('active-filter');
+            if(filterType === 'due') document.getElementById('card-due').classList.add('active-filter');
+            if(filterType === 'expired') document.getElementById('card-expired').classList.add('active-filter');
+            if(filterType === 'pending') document.getElementById('card-pending').classList.add('active-filter');
+            
+            renderTable();
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('vehicleTableBody');
+            const searchStr = document.getElementById('searchInput').value.toLowerCase();
+            tbody.innerHTML = '';
+
+            let kpi = { total: 0, compliant: 0, due: 0, expired: 0, pending: 0 };
+
+            // Sort: Vehicles with expired docs rise to top
+            let sortedVehicles = [...vehicles].sort((a, b) => {
+                const getWorstCode = (v) => Math.min(
+                    getDocStatus(v.licenceExp).code,
+                    getDocStatus(v.fitnessExp).code,
+                    getDocStatus(v.insuranceExp).code
+                );
+                return getWorstCode(a) - getWorstCode(b);
+            });
+
+            let visibleCount = 0;
+
+            sortedVehicles.forEach(v => {
+                const worstCode = Math.min(
+                    getDocStatus(v.licenceExp).code,
+                    getDocStatus(v.fitnessExp).code,
+                    getDocStatus(v.insuranceExp).code
+                );
+                
+                kpi.total++;
+                if (worstCode === 0) kpi.expired++;
+                else if (worstCode === 1) kpi.due++;
+                else if (worstCode === 2) kpi.pending++;
+                else if (worstCode === 3) kpi.compliant++;
+                
+                // Apply KPI Filter logic
+                if (currentFilter === 'expired' && worstCode !== 0) return;
+                if (currentFilter === 'due' && worstCode !== 1) return;
+                if (currentFilter === 'compliant' && worstCode !== 3) return;
+                if (currentFilter === 'pending' && worstCode !== 2) return;
+
+                const searchTarget = `${v.plate} ${v.model} ${v.owner} ${v.insProvider}`.toLowerCase();
+                if (searchStr && !searchTarget.includes(searchStr)) return;
+
+                visibleCount++;
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-100 transition-colors group";
+                
+                // Row Highlight for Expired
+                if(worstCode === 0) tr.classList.add('bg-red-50/30');
+
+                tr.innerHTML = `
+                    <td class="px-4 py-3 align-top sticky left-0 z-10 shadow-[1px_0_0_0_#e2e8f0] ${worstCode === 0 ? 'bg-[#fef2f2]' : 'bg-white group-hover:bg-slate-100'} transition-colors">
+                        <div class="flex items-start">
+                            <div class="ml-1">
+                                <div class="text-base font-black text-slate-900 uppercase tracking-wider">${v.plate}</div>
+                                <div class="text-xs font-semibold text-slate-700 mt-1">${v.model}</div>
+                                <div class="text-[11px] text-slate-500 mt-0.5 flex items-center space-x-2">
+                                    <span>${v.year || '-'}</span>
+                                    <span>•</span>
+                                    <span>${v.color || '-'}</span>
+                                    <span>•</span>
+                                    <span class="font-mono bg-slate-100 px-1 rounded">${v.engine || '-'}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-4 py-3 align-top border-l border-slate-200">
+                        <div class="text-sm font-semibold text-slate-800"><i class="fa-solid fa-user-tie text-slate-400 mr-1.5"></i> ${v.owner || 'Unknown'}</div>
+                        ${worstCode === 0 ? '<div class="mt-2 text-[10px] font-bold text-red-600 uppercase bg-red-100 inline-block px-2 py-0.5 rounded border border-red-200">Action Required</div>' : ''}
+                    </td>
+                    <td class="px-4 py-3 align-top border-l border-slate-200 bg-slate-50/50 min-w-[200px]">
+                        ${generateDocCell(v.licenceNum, 'Rev. Authority', v.licenceIssue, v.licenceExp)}
+                    </td>
+                    <td class="px-4 py-3 align-top border-l border-slate-200 min-w-[200px]">
+                        ${generateDocCell('Cert. Officer', 'Police Insp.', v.fitnessIssue, v.fitnessExp)}
+                    </td>
+                    <td class="px-4 py-3 align-top border-l border-slate-200 bg-slate-50/50 min-w-[200px]">
+                        ${generateDocCell(v.insNum, v.insProvider, v.insuranceIssue, v.insuranceExp)}
+                    </td>
+                    <td class="px-4 py-3 align-middle border-l border-slate-200 text-center w-16">
+                        <button onclick="editVehicle('${v.id}')" class="text-slate-400 hover:text-blue-600 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 p-2.5 rounded-lg shadow-sm transition">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('kpi-total').innerText = kpi.total;
+            document.getElementById('kpi-compliant').innerText = kpi.compliant;
+            document.getElementById('kpi-due').innerText = kpi.due;
+            document.getElementById('kpi-expired').innerText = kpi.expired;
+            document.getElementById('kpi-pending').innerText = kpi.pending;
+
+            document.getElementById('emptyState').style.display = visibleCount === 0 ? 'flex' : 'none';
+        }
+
+        function openModal() {
+            document.getElementById('vehicleForm').reset();
+            document.getElementById('vehicleId').value = '';
+            document.getElementById('modalTitle').innerHTML = '<i class="fa-solid fa-car-side mr-3 text-blue-400"></i> Add New Vehicle Record';
+            document.getElementById('deleteBtn').classList.add('hidden');
+            document.getElementById('vehicleModal').classList.remove('hidden');
+            document.body.classList.add('modal-active');
+        }
+
+        function closeModal() {
+            document.getElementById('vehicleModal').classList.add('hidden');
+            document.body.classList.remove('modal-active');
+        }
+
+        function editVehicle(id) {
+            const v = vehicles.find(vec => vec.id === id);
+            if(!v) return;
+
+            // Map object to form inputs
+            Object.keys(v).forEach(key => {
+                const el = document.getElementById(key);
+                if(el) el.value = v[key];
+            });
+
+            document.getElementById('modalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square mr-3 text-blue-400"></i> Edit Record: ${v.plate}`;
+            document.getElementById('deleteBtn').classList.remove('hidden');
+            document.getElementById('vehicleModal').classList.remove('hidden');
+            document.body.classList.add('modal-active');
+        }
+
+        function saveVehicle(e) {
+            e.preventDefault();
+            const id = document.getElementById('vehicleId').value;
+            
+            // Build vehicle object from form
+            const newVehicle = { id: id || 'v' + Date.now() };
+            ['plate', 'model', 'year', 'color', 'engine', 'owner', 
+             'licenceNum', 'licenceIssue', 'licenceExp', 
+             'fitnessIssue', 'fitnessExp', 
+             'insNum', 'insProvider', 'insuranceIssue', 'insuranceExp'].forEach(key => {
+                 const val = document.getElementById(key).value;
+                 newVehicle[key] = key === 'plate' ? val.toUpperCase() : val;
+            });
+
+            if (id) {
+                const index = vehicles.findIndex(v => v.id === id);
+                vehicles[index] = newVehicle;
+            } else {
+                vehicles.push(newVehicle);
+            }
+
+            saveToLocal();
+            renderTable();
+            closeModal();
+        }
+
+        function deleteVehicle() {
+            if(confirm("Warning: Are you sure you want to completely delete this vehicle and all its document records?")) {
+                const id = document.getElementById('vehicleId').value;
+                vehicles = vehicles.filter(v => v.id !== id);
+                saveToLocal();
+                renderTable();
+                closeModal();
+            }
+        }
+
+        function exportData() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(vehicles, null, 2));
+            const downloadAnchorNode = document.createElement('a');
+            downloadAnchorNode.setAttribute("href", dataStr);
+            downloadAnchorNode.setAttribute("download", "Detailed_Fleet_Backup_" + new Date().toISOString().slice(0,10) + ".json");
+            document.body.appendChild(downloadAnchorNode);
+            downloadAnchorNode.click();
+            downloadAnchorNode.remove();
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        vehicles = imported;
+                        saveToLocal();
+                        renderTable();
+                        alert("Detailed backup imported successfully!");
+                    } else {
+                        alert("Invalid file format.");
+                    }
+                } catch (err) {
+                    alert("Error reading file.");
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+    </script>
+</body>
+</html>
